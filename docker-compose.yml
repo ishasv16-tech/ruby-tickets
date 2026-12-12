@@ -1,0 +1,71 @@
+name: ruby-tickets
+
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_pass}
+      MYSQL_DATABASE: ruby_tickets
+      MYSQL_USER: ${DB_USER:-ruby}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-ruby_pass}
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      DB_URL: jdbc:mysql://db:3306/ruby_tickets?useSSL=false&allowPublicKeyRetrieval=true
+      DB_USER: ${DB_USER:-ruby}
+      DB_PASSWORD: ${DB_PASSWORD:-ruby_pass}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      retries: 12
+      start_period: 40s
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "${APP_PORT:-80}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ---- Tests: run with  docker compose --profile test run --rm <service> ----
+  backend-tests:            # JUnit 5 + Mockito + MockMvc
+    profiles: [test]
+    build:
+      context: ./backend
+      target: test
+
+  frontend-tests:           # Vitest
+    profiles: [test]
+    build:
+      context: ./frontend
+      target: test
+
+  api-tests:                # Newman runs the Postman collection against the live backend + DB
+    profiles: [test]
+    image: postman/newman:6-alpine
+    working_dir: /etc/newman
+    volumes:
+      - ./api-tests:/etc/newman:ro
+    command: run ruby-tickets.postman_collection.json --env-var baseUrl=http://backend:8080
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  db_data:

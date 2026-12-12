@@ -1,0 +1,39 @@
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images
+        run: docker compose --profile test build
+      - name: Unit tests (backend + frontend)
+        run: |
+          docker compose --profile test run --rm backend-tests
+          docker compose --profile test run --rm frontend-tests
+      - name: API tests against the full stack
+        run: docker compose --profile test run --rm api-tests
+      - name: Tear down
+        if: always()
+        run: docker compose --profile test down -v
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to cloud server over SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          script: |
+            cd ~/jennie-ruby-tickets
+            git pull origin main
+            docker compose up -d --build
+            docker image prune -f

@@ -1,0 +1,436 @@
+{
+  "info": {
+    "name": "Ruby Tickets API tests",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health check",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/actuator/health",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('app is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List concerts",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/concerts",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const shows = pm.response.json();",
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const by = a => shows.filter(s => s.artist === a);",
+              "pm.test('Jennie, BTS and BLACKPINK are on sale', () => { pm.expect(by('Jennie').length).to.be.above(0); pm.expect(by('BTS').length).to.be.above(0); pm.expect(by('BLACKPINK').length).to.be.above(0); });",
+              "pm.test('BTS shows have 50,000 seats', () => by('BTS').forEach(s => pm.expect(s.totalSeats).to.eql(50000)));",
+              "pm.test('BLACKPINK show has 25 seats', () => pm.expect(by('BLACKPINK')[0].totalSeats).to.eql(25));",
+              "const small = shows.find(s => s.artist === 'Jennie');",
+              "pm.collectionVariables.set('concertId', small.id);",
+              "pm.collectionVariables.set('availableBefore', small.availableSeats);",
+              "pm.collectionVariables.set('bigConcertId', by('BTS')[0].id);",
+              "pm.collectionVariables.set('pinkConcertId', by('BLACKPINK')[0].id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seat map",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/concerts/{{concertId}}/seats",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const seats = pm.response.json();",
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const free = seats.filter(s => s.status === 'AVAILABLE').slice(0, 2).map(s => s.id);",
+              "pm.test('two free seats to book', () => pm.expect(free.length).to.eql(2));",
+              "pm.test('booking id is hidden', () => pm.expect(seats[0]).to.not.have.property('bookingId'));",
+              "pm.collectionVariables.set('seatIds', JSON.stringify(free));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "BLACKPINK room has 25 seats",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/concerts/{{pinkConcertId}}/seats",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('exactly 25 seats', () => pm.expect(pm.response.json().length).to.eql(25));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Stadium needs a block (400)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/concerts/{{bigConcertId}}/seats",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+              "pm.test('tells the caller to use a block', () => pm.expect(pm.response.json().message).to.include('block'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Stadium block summary",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/concerts/{{bigConcertId}}/blocks",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const blocks = pm.response.json();",
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('100 blocks', () => pm.expect(blocks.length).to.eql(100));",
+              "pm.test('blocks add up to 50,000 seats', () => pm.expect(blocks.reduce((n, b) => n + Number(b.total), 0)).to.eql(50000));",
+              "pm.collectionVariables.set('firstBlock', blocks[0].blockName);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seats of one stadium block",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/concerts/{{bigConcertId}}/seats?block={{firstBlock}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const seats = pm.response.json();",
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('500 seats in a block', () => pm.expect(seats.length).to.eql(500));",
+              "pm.test('seats know their block', () => pm.expect(seats[0].blockName).to.eql(pm.collectionVariables.get('firstBlock')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Book two seats",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/bookings",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"concertId\": {{concertId}}, \"customerName\": \"API Test\", \"email\": \"apitest@example.com\", \"seatIds\": {{seatIds}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 Created', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.test('reference format', () => pm.expect(b.reference).to.match(/^RBY-[A-Z0-9]{6}$/));",
+              "pm.test('two seats, confirmed', () => { pm.expect(b.seats.length).to.eql(2); pm.expect(b.status).to.eql('CONFIRMED'); });",
+              "pm.collectionVariables.set('reference', b.reference);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Book the same seats again (409)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/bookings",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"concertId\": {{concertId}}, \"customerName\": \"API Test\", \"email\": \"apitest@example.com\", \"seatIds\": {{seatIds}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+              "pm.test('says which seats', () => pm.expect(pm.response.json().message).to.include('Already taken'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Trigger lowered available seats",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/concerts/{{concertId}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const before = Number(pm.collectionVariables.get('availableBefore'));",
+              "pm.test('available seats went down by 2', () => pm.expect(pm.response.json().availableSeats).to.eql(before - 2));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get booking by reference",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/bookings/{{reference}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('same reference', () => pm.expect(pm.response.json().reference).to.eql(pm.collectionVariables.get('reference')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Find bookings by email",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/bookings?email=apitest@example.com",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const refs = pm.response.json().map(b => b.reference);",
+              "pm.test('includes new booking', () => pm.expect(refs).to.include(pm.collectionVariables.get('reference')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Invalid booking (400)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/bookings",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"concertId\": {{concertId}}, \"customerName\": \"\", \"email\": \"not-an-email\", \"seatIds\": []}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+              "pm.test('explains the fields', () => pm.expect(pm.response.json().message).to.include('email'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cancel booking",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/api/bookings/{{reference}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('status CANCELLED', () => pm.expect(pm.response.json().status).to.eql('CANCELLED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Trigger restored available seats",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/concerts/{{concertId}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const before = Number(pm.collectionVariables.get('availableBefore'));",
+              "pm.test('seats back on sale', () => pm.expect(pm.response.json().availableSeats).to.eql(before));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cancel again (409)",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/api/bookings/{{reference}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('409 Conflict', () => pm.response.to.have.status(409));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Unknown concert (404)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/concerts/999999/seats",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sales stats from view",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/stats",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('rows have revenue', () => pm.expect(pm.response.json()[0]).to.have.property('revenue'));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
